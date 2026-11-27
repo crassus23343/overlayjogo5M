@@ -1944,12 +1944,13 @@ if (location.protocol.indexOf("http") === 0){
     var assinaturaInicial = null;
     var INTERVALO_MS = 30000; /* confirma a cada 30s */
 
-    /* pede só os cabeçalhos (HEAD): ~1 KB em vez de descarregar a página toda */
+    /* lê um ficheiro de versão minúsculo (versao.txt, ~40 bytes) gerado pela Cloudflare em cada deploy */
     function verificar(){
-      fetch(location.href, { method: "HEAD", cache: "no-store" })
-        .then(function(r){
-          var assinatura = r.headers.get("etag") || r.headers.get("last-modified") || r.headers.get("content-length");
-          if (!assinatura) return;
+      fetch("/versao.txt?t=" + Date.now(), { cache: "no-store" })
+        .then(function(r){ return r.ok ? r.text() : null; })
+        .then(function(texto){
+          if (!texto) return;
+          var assinatura = texto.trim();
           if (assinaturaInicial === null){ assinaturaInicial = assinatura; return; }
           if (assinatura !== assinaturaInicial){ location.reload(); }
         })
