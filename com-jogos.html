@@ -1942,26 +1942,18 @@ function abrirEstudio(){
 if (location.protocol.indexOf("http") === 0){
   (function(){
     var assinaturaInicial = null;
-    var INTERVALO_MS = 12000; /* confirma a cada 12s; ajusta se quiseres mais/menos frequente */
+    var INTERVALO_MS = 30000; /* confirma a cada 30s */
 
-    function assinar(texto){
-      var h = 0;
-      for (var i = 0; i < texto.length; i++){
-        h = (h << 5) - h + texto.charCodeAt(i);
-        h |= 0;
-      }
-      return h + ":" + texto.length;
-    }
-
+    /* pede só os cabeçalhos (HEAD): ~1 KB em vez de descarregar a página toda */
     function verificar(){
-      fetch(location.href, { cache: "no-store" })
-        .then(function(r){ return r.text(); })
-        .then(function(texto){
-          var assinatura = assinar(texto);
+      fetch(location.href, { method: "HEAD", cache: "no-store" })
+        .then(function(r){
+          var assinatura = r.headers.get("etag") || r.headers.get("last-modified") || r.headers.get("content-length");
+          if (!assinatura) return;
           if (assinaturaInicial === null){ assinaturaInicial = assinatura; return; }
           if (assinatura !== assinaturaInicial){ location.reload(); }
         })
-        .catch(function(){ /* pedido falhou: ignora silenciosamente e tenta de novo no próximo ciclo */ });
+        .catch(function(){ /* pedido falhou: tenta de novo no próximo ciclo */ });
     }
     setInterval(verificar, INTERVALO_MS);
   })();
