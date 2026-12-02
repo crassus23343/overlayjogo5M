@@ -963,6 +963,11 @@ body.sem-nome.sem-direto #menu .tela.editar .placa:not(.sel){opacity:.16;outline
         <a class="botao" id="abrir" target="_blank" rel="noopener">Abrir</a>
         <button type="button" id="forcar-atualizar" class="botao" title="Pede a esta aba para recarregar já, sem esperar pela verificação automática">Recarregar esta aba agora</button>
       </div>
+      <div class="barra-url">
+        <code>Live na Twitch e no TikTok ao mesmo tempo? Usa um link para cada &mdash; cada um fica no seu formato e não se misturam.</code>
+        <button type="button" id="copiar-twitch" class="botao">Copiar link Twitch</button>
+        <button type="button" id="copiar-tiktok" class="botao">Copiar link TikTok</button>
+      </div>
       <p class="dicas">Usa o endereço publicado tanto no OBS como no Streamlabs (Fontes → Navegador), <span id="dim-obs">1920×1080</span>, juntando "?scene=nome-da-cena". As cenas atualizam-se sozinhas uns segundos depois de eu publicar uma versão nova — não precisas de mexer em mais nada. Dentro de uma cena: <kbd>1</kbd>–<kbd>8</kbd> troca, <kbd>G</kbd> guias, <kbd>P</kbd> xadrez, <kbd>R</kbd> reinicia o tempo, <kbd>T</kbd> modo TikTok.</p>
     </div>
   </section>
@@ -1434,7 +1439,10 @@ function patrocinadoresAtivos(){
   const doModo = MODO.patrocinadores || [];
   return (CFG.meusPatrocinadores && CFG.meusPatrocinadores.modo === "substituir" && meus.length) ? meus : doModo.concat(meus);
 }
+let relogioPatro = null, assinaturaPatro = "";
+function assinaturaDosPatro(){ return JSON.stringify([patrocinadoresAtivos().map(p => p.src), CFG.patrocinadores && CFG.patrocinadores.segundos]); }
 function iniciarPatrocinios(alvoId){
+  clearInterval(relogioPatro); relogioPatro = null; assinaturaPatro = assinaturaDosPatro();
   const caixa = document.querySelector("#" + alvoId + " .patro");
   if (!caixa) return;
   caixa.innerHTML = "";
@@ -1446,7 +1454,7 @@ function iniciarPatrocinios(alvoId){
   imgs[0].classList.add("on");
   if (imgs.length < 2) return;
   const permanencia = Math.max(2, CFG.patrocinadores.segundos) * 1000;
-  relogios.push(setInterval(() => {
+  relogioPatro = (setInterval(() => {
     imgs[n].classList.remove("on"); imgs[n].classList.add("sai");
     const anterior = imgs[n];
     n = (n + 1) % imgs.length;
@@ -1480,7 +1488,19 @@ function fit(){
 addEventListener("resize", () => { fit(); atualizarBuracos(); });
 
 /* ---- modo cena (OBS) ---- */
+let CENA_OBS = null, FORMATO_OBS = null;
+/* cada fonte do OBS fica no seu formato (Twitch 16:9 ou TikTok 9:16), mesmo que a sala mude o modo TikTok */
+function fixarFormato(){ if (FORMATO_OBS !== null) CFG.tiktok = FORMATO_OBS; }
+function depoisDeSincronizar(){
+  fixarFormato(); aplicar(); fit();
+  if (CENA_OBS && assinaturaDosPatro() !== assinaturaPatro) iniciarPatrocinios(CENA_OBS);
+  setTimeout(atualizarBuracos, 250);
+}
 function mostrarCena(id){
+  CENA_OBS = id;
+  const fmt = (params.get("formato") || "").toLowerCase();
+  FORMATO_OBS = fmt === "tiktok" ? true : (fmt === "twitch" || fmt === "horizontal") ? false : !!CFG.tiktok;
+  CFG.tiktok = FORMATO_OBS;
   modo = "cena";
   stage.style.display = "block";
   document.getElementById(id).classList.add("on");
@@ -1493,7 +1513,7 @@ function mostrarCena(id){
     if (e.key.toLowerCase() === "g") document.body.classList.toggle("guias");
     if (e.key.toLowerCase() === "p") document.body.classList.toggle("prev");
     if (e.key.toLowerCase() === "r") arrancarCena(id);
-    if (e.key.toLowerCase() === "t"){ CFG.tiktok = !CFG.tiktok; aplicar(); fit(); setTimeout(atualizarBuracos, 250); }
+    if (e.key.toLowerCase() === "t"){ FORMATO_OBS = CFG.tiktok = !CFG.tiktok; aplicar(); fit(); setTimeout(atualizarBuracos, 250); }
   });
   try {
     const canal = new BroadcastChannel(CANAL);
@@ -1501,7 +1521,7 @@ function mostrarCena(id){
       if (!ev.data) return;
       if (ev.data.recarregar){ location.reload(); return; }   /* pedido manual: relê a página publicada */
       if (!ev.data.cfg || ev.data.modo !== MODO.id) return;   /* uma fonte 5M nunca passa a Marítimo */
-      CFG = juntar(padrao(), normalizar(ev.data.cfg)); CFG.modo = MODO.id; aplicar();
+      CFG = juntar(padrao(), normalizar(ev.data.cfg)); CFG.modo = MODO.id; depoisDeSincronizar();
     };
   } catch(_){}
 
@@ -1517,7 +1537,7 @@ function mostrarCena(id){
           var texto = JSON.stringify(dados);
           if (texto === ultimaVersao) return;
           ultimaVersao = texto;
-          CFG = juntar(padrao(), normalizar(dados)); CFG.modo = MODO.id; aplicar();
+          CFG = juntar(padrao(), normalizar(dados)); CFG.modo = MODO.id; depoisDeSincronizar();
         })
         .catch(function(){ /* cofre indisponível: mantém a configuração atual */ });
     }
@@ -1528,9 +1548,10 @@ function mostrarCena(id){
 
 /* ---- sala de controlo ---- */
 let cenaAtual = CENAS[0].id;
-function endereco(){
+function endereco(formato){
   const base = location.href.split("#")[0].split("?")[0];
-  return base + "?scene=" + cenaAtual + "&sala=" + SALA + "&cfg=" + b64e(CFG) + ACESSO;
+  const tt = formato === undefined ? !!CFG.tiktok : formato === "tiktok";
+  return base + "?scene=" + cenaAtual + "&sala=" + SALA + "&formato=" + (tt ? "tiktok" : "twitch") + "&cfg=" + b64e(Object.assign({}, CFG, { tiktok: tt })) + ACESSO;
 }
 function pintarAbas(){
   document.getElementById("abas").innerHTML = CENAS.map(c =>
@@ -1909,6 +1930,13 @@ function abrirEstudio(){
     document.getElementById("modo-tiktok").setAttribute("aria-pressed", false);
   });
   document.getElementById("forcar-atualizar").addEventListener("click", () => location.reload());
+  const copiarTexto = (b, u, rotulo) => {
+    const ok = () => { b.textContent = "Copiado"; setTimeout(() => b.textContent = rotulo, 1600); };
+    if (navigator.clipboard) navigator.clipboard.writeText(u).then(ok, () => {});
+    else { const t = document.createElement("textarea"); t.value = u; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); ok(); } catch(_){} t.remove(); }
+  };
+  document.getElementById("copiar-twitch").addEventListener("click", e => copiarTexto(e.currentTarget, endereco("twitch"), "Copiar link Twitch"));
+  document.getElementById("copiar-tiktok").addEventListener("click", e => copiarTexto(e.currentTarget, endereco("tiktok"), "Copiar link TikTok"));
   document.getElementById("copiar").addEventListener("click", e => {
     const b = e.currentTarget, u = endereco();
     const ok = () => { b.textContent = "Copiado"; setTimeout(() => b.textContent = "Copiar", 1600); };
